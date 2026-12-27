@@ -31,7 +31,8 @@ folders and a stand-in for Reminders.
 `python3.14 install.py` builds the helper, asks for access to Reminders, writes
 `~/Library/LaunchAgents/local.haushalt.plist` and `Was ansteht.webloc` and
 starts the launchd agent `local.haushalt`; `--stop` ends it. Run it again after a
-change. Data: `~/Library/Application Support/haushalt/`, copied to iCloud Drive.
+change. Data: `~/Library/Application Support/haushalt/`, copied to iCloud Drive;
+`copied.sha256` beside it marks the copy as written from here.
 No service has to run for the checks.
 
 ## Installed outside the project

@@ -91,10 +91,31 @@ The copy is made after every change. To see the data folder, choose **Go** in th
 **⌥**, and click **Library**, then **Application Support**, **haushalt**. It also holds `log.txt`,
 where the tool notes what went wrong.
 
-If the data file is lost, or you set the tool up on a new Mac that has your copy in iCloud Drive,
-the page says the data cannot be read and nothing is overwritten. End the tool, copy `data.json`
-from the iCloud Drive folder `haushalt` into the data folder, and start it again. On a new Mac,
-wait until iCloud Drive shows that folder before you enter anything.
+### A new Mac, or a lost data file
+
+The tool never overwrites a copy in iCloud Drive that it did not write from this Mac.
+
+- **Nothing entered here yet:** the page says the data file cannot be read
+  (*Die Datendatei kann nicht gelesen werden*). Take the copy over as below.
+- **You had already entered something,** for example because iCloud Drive had not delivered the old
+  copy yet: the page says that there is a `data.json` which does not come from here (*die nicht von
+  hier stammt*). Nothing is copied until you choose which of the two counts.
+
+**To take over the copy** (what you entered on this Mac is then gone):
+
+1. End the tool (**stop.command**).
+2. In the Finder, open **iCloud Drive**, then the folder **haushalt**.
+3. Open a second window (**⌘ N**), choose **Go** in the menu bar, hold **⌥**, click **Library**,
+   then open **Application Support**, then **haushalt**.
+4. Hold **⌥** and drag `data.json` from the first window into the second, then choose **Replace**
+   (*Ersetzen*). Holding **⌥** copies the file instead of moving it.
+5. Start the tool (**start.command**).
+
+A new Mac may make its own list **Haushalt** in Reminders. If you then see two, delete the old one.
+
+**To keep what is on this Mac:** in iCloud Drive, folder **haushalt**, rename `data.json` to
+`data-old.json`. Within five minutes the tool writes its own copy, and the old entries stay in the
+renamed file.
 
 If you move the folder of the program, start it again from the new place.
 
