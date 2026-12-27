@@ -47,6 +47,10 @@ class OwnList:
             raise RemindersError(answer["error"])
         return answer
 
+    def request_access(self) -> None:
+        """Ask macOS for access to Reminders; it prompts only while that is undecided."""
+        self._call({"op": "request_access"})
+
     def ensure(self, list_id: str | None) -> str:
         """The list with this id, or a new one. A list is never adopted by name or content."""
         answer = self._call({"op": "ensure_list", "list": list_id, "title": LIST_TITLE})
