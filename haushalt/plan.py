@@ -178,14 +178,16 @@ def _moved_along(old: Cancellation, new: Cancellation, decided: date | None) -> 
     """The latest ticked term end after the schedule changed. A correction of the contract end
     takes a ticked term of the old schedule with it, so that it stays ticked."""
     move = new.contract_end - old.contract_end
-    if decided is None or decided < old.contract_end or abs(move.days) >= CORRECTION_DAYS:
+    if not move or decided is None or decided < old.contract_end:
         return decided
-    limit = decided + move + timedelta(days=MONTH_END_DAYS)
+    if abs(move.days) >= CORRECTION_DAYS:
+        return decided
+    moved = decided + move
     for term in _terms(new):
-        if term > limit:
+        if term > moved + timedelta(days=MONTH_END_DAYS):
             break
-        latest = term
-    return latest
+        moved = max(moved, term)
+    return moved
 
 
 def revised(entry: Entry, draft: Draft, today: date) -> Entry:

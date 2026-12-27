@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -176,3 +177,16 @@ def test_correcting_a_new_end_does_not_tick_it(home: Household) -> None:
     after = home.change(entry_id, contract("2030-01-01"))
 
     assert dues(after) == [("2029-10-01", None)]
+
+
+@pytest.mark.parametrize("months", [24, 7])
+def test_changing_the_renewal_and_back_keeps_the_ticked_terms(home: Household, months: int) -> None:
+    item = only(home.add(contract("2020-12-31")))
+    entry_id = item["ref"]["entry"]
+    after = home.tick(ref(item))
+    held = dues(after)
+
+    home.change(entry_id, replace(contract("2020-12-31"), renewal=Span(months, "months")))
+    after = home.change(entry_id, contract("2020-12-31"))
+
+    assert dues(after) == held
