@@ -22,6 +22,8 @@ class EventKitBridge:
 
     def call(self, request: Request) -> Answer:
         try:
+            # False positive: a fixed helper path, no shell, `request` is not web input.
+            # nosemgrep: python.django.security.injection.command.subprocess-injection.subprocess-injection  # noqa: E501
             result = subprocess.run(
                 [str(self.helper)],
                 input=json.dumps(request).encode(),

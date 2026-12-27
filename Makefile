@@ -20,15 +20,65 @@ check:
 	done; \
 	if [ -n "$$red" ]; then echo "check: red:$$red"; exit 1; fi
 
-.PHONY: test-one
+UNIT_SKIP = test_page test_web test_daemon test_bridge test_helper
+INTEGRATION = tests/test_bridge.py tests/test_web.py tests/test_daemon.py tests/test_helper.py
 
-test-one:
-	@echo "test-one: the check class unit is not set up yet"; exit 1
+.PHONY: fmt fmt-file fmt-write
 
-.PHONY: fmt-write
+fmt:
+	uv run ruff format --check .
+	npx --no-install biome format
+
+fmt-file:
+	@test -n "$(FILE)" || { echo "fmt-file: FILE=<path> is missing"; exit 1; }
+	@case "$(FILE)" in *.py) uv run ruff format --check "$(FILE)";; *) npx --no-install biome format --no-errors-on-unmatched "$(FILE)";; esac
 
 fmt-write:
-	@echo "fmt-write: the check class format is not set up yet"; exit 1
+	uv run ruff format .
+	npx --no-install biome format --write
+
+.PHONY: lint lint-file types
+
+lint:
+	uv run ruff check .
+	npx --no-install biome lint
+
+lint-file:
+	@test -n "$(FILE)" || { echo "lint-file: FILE=<path> is missing"; exit 1; }
+	@case "$(FILE)" in *.py) uv run ruff check "$(FILE)";; *) npx --no-install biome lint --no-errors-on-unmatched "$(FILE)";; esac
+
+types:
+	uv run mypy
+
+.PHONY: test-unit test-file test-integration test-e2e test-one
+
+test-unit:
+	uv run pytest -q $(UNIT_SKIP:%=--ignore=tests/%.py)
+
+test-file:
+	@test -n "$(FILE)" || { echo "test-file: FILE=<path> is missing"; exit 1; }
+	@case "$(FILE)" in tests/test_*.py) uv run pytest -q "$(FILE)";; *) $(MAKE) test-unit;; esac
+
+test-integration:
+	uv run pytest -q $(INTEGRATION)
+
+test-e2e:
+	uv run pytest -q tests/test_page.py
+
+test-one:
+	@test -n "$(NAME)" || { echo "test-one: NAME=<test name> is missing"; exit 1; }
+	uv run pytest -q -k "$(NAME)"
+
+.PHONY: scan-secrets scan-deps scan-code
+
+scan-secrets:
+	gitleaks git --no-banner --redact .
+
+scan-deps:
+	osv-scanner scan source -r .
+
+scan-code:
+	uv run semgrep scan --config p/python --config p/javascript --metrics=off --error haushalt install.py helper
 
 .PHONY: services-up
 

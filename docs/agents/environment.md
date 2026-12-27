@@ -11,11 +11,10 @@ macOS, Python 3.14 (no third-party packages at runtime), Apple's `swiftc` and
 
 ## Commands
 
-    uv run pytest                  # unit, integration and browser tests
-    uv run ruff check .
-    uv run ruff format --check .
-    uv run mypy
-    npx --no-install biome check   # the page's code
+    make check                     # every blocking check
+    make test-one NAME=<name>
+    make fmt-write
+    make scan-deps scan-code       # report only, they ask online services
 
 `HAUSHALT_REMINDERS_TEST=1 uv run pytest tests/test_helper.py` runs the Swift
 helper against Apple Reminders. It asks for access and leaves two empty lists
@@ -39,6 +38,8 @@ No service has to run for the checks.
 
 - Chromium for the browser tests, `uv run playwright install chromium`, in
   `~/Library/Caches/ms-playwright`.
+- `gitleaks` for the secrets check (`brew install gitleaks`) and `osv-scanner` for
+  the dependency check (`brew install osv-scanner`).
 
 ## Language
 
