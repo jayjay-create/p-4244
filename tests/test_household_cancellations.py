@@ -5,9 +5,10 @@ from typing import Any
 
 import pytest
 from conftest import FixedClock, items, only, ref
+from test_household_repeats import filter_job
 
 from haushalt.household import Household
-from haushalt.plan import Cancellation, Span
+from haushalt.plan import Cancellation, Invalid, Span
 
 
 def contract(
@@ -102,3 +103,76 @@ def test_a_changed_contract_does_not_reopen_a_ticked_term(
     after = home.change(item["ref"]["entry"], changed)
 
     assert dues(after) == [(next_deadline, None)]
+
+
+def test_dropping_the_renewal_after_a_tick_saves_and_ends_the_entry(home: Household) -> None:
+    item = only(home.add(contract("2027-12-31")))
+    entry_id = item["ref"]["entry"]
+    home.tick(ref(item))
+    changed = contract("2027-12-31", renewal=None, title="Gas")
+
+    after = home.change(entry_id, changed)
+
+    assert items(after) == []
+    assert home.entry(entry_id) == changed
+
+
+def test_a_past_contract_without_renewal_that_was_never_ticked_is_still_refused(
+    home: Household,
+) -> None:
+    entry_id = only(home.add(contract("2027-12-31")))["ref"]["entry"]
+
+    with pytest.raises(Invalid):
+        home.change(entry_id, contract("2026-12-31", renewal=None))
+
+
+@pytest.mark.parametrize(
+    ("old", "corrected", "next_deadline"),
+    [
+        ("2027-12-31", "2028-01-01", "2028-10-01"),
+        ("2027-12-31", "2028-03-31", "2028-12-31"),
+        # The corrected term of 2028 is the 29.02.: two days on, though the end moved by one.
+        ("2027-02-27", "2027-02-28", "2028-11-30"),
+    ],
+)
+def test_a_corrected_contract_end_keeps_the_ticked_term(
+    home: Household, old: str, corrected: str, next_deadline: str
+) -> None:
+    item = only(home.add(contract(old)))
+    home.tick(ref(item))
+
+    after = home.change(item["ref"]["entry"], contract(corrected))
+
+    assert dues(after) == [(next_deadline, None)]
+
+
+def test_a_clearly_new_contract_end_opens(home: Household) -> None:
+    item = only(home.add(contract("2027-12-31")))
+    home.tick(ref(item))
+
+    after = home.change(item["ref"]["entry"], contract("2028-12-31"))
+
+    assert dues(after) == [("2028-09-30", None)]
+
+
+def test_the_wall_says_which_tick_ends_an_entry(home: Household) -> None:
+    home.add(contract("2027-12-31", renewal=None, title="einmalig"))
+    home.add(contract("2027-12-31", title="verlängert"))
+    wall = home.add(filter_job("2027-03-01"))
+
+    assert {item["title"]: item["ends"] for item in items(wall)} == {
+        "einmalig": True,
+        "verlängert": False,
+        "Filter wechseln": False,
+    }
+
+
+def test_correcting_a_new_end_does_not_tick_it(home: Household) -> None:
+    item = only(home.add(contract("2027-12-31")))
+    home.tick(ref(item))
+    entry_id = item["ref"]["entry"]
+    home.change(entry_id, contract("2029-12-31"))  # a new term: the ticked one is history
+
+    after = home.change(entry_id, contract("2030-01-01"))
+
+    assert dues(after) == [("2029-10-01", None)]

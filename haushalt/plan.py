@@ -14,6 +14,10 @@ MODES = ("after_completion", "fixed")
 LIST_TITLE = "Haushalt"
 ALARM = time(9, 0)
 CREATE_AHEAD_DAYS = 14
+# A contract end moved by less than half a year is a correction, not another term.
+CORRECTION_DAYS = 183
+# How far a month-end can move a term beyond the move of the contract end itself.
+MONTH_END_DAYS = 3
 MONTHLY = "heartbeat/"
 # The most of each unit a period may hold: about a hundred years.
 MOST = {"days": 36500, "weeks": 5200, "months": 1200, "years": 100}
@@ -170,6 +174,20 @@ def new_entry(draft: Draft, today: date) -> Entry:
     return Entry(draft, anchor=draft.first_due, due=draft.first_due)
 
 
+def _moved_along(old: Cancellation, new: Cancellation, decided: date | None) -> date | None:
+    """The latest ticked term end after the schedule changed. A correction of the contract end
+    takes a ticked term of the old schedule with it, so that it stays ticked."""
+    move = new.contract_end - old.contract_end
+    if decided is None or decided < old.contract_end or abs(move.days) >= CORRECTION_DAYS:
+        return decided
+    limit = decided + move + timedelta(days=MONTH_END_DAYS)
+    for term in _terms(new):
+        if term > limit:
+            break
+        latest = term
+    return latest
+
+
 def revised(entry: Entry, draft: Draft, today: date) -> Entry:
     """``entry`` with the fields of ``draft``; what was ticked or missed is kept."""
     check(draft)
@@ -184,7 +202,13 @@ def revised(entry: Entry, draft: Draft, today: date) -> Entry:
         if (old.contract_end, old.renewal) != (draft.contract_end, draft.renewal):
             result.open_terms = [t for t in entry.open_terms if deadline(old, t) < today]
             result.last_term = None
+            result.decided = _moved_along(old, draft, entry.decided)
         roll(result, today)
+        # Without renewal, and its one term ticked, the entry has run its course.
+        ticked = result.decided is not None and draft.contract_end <= result.decided
+        if draft.renewal is None and ticked and not result.open_terms:
+            result.ended = True
+            return result
         return _require_open(result)
     assert not isinstance(old, Cancellation)
     if (draft.first_due, draft.every, draft.mode) != (entry.due, old.every, old.mode):
@@ -243,6 +267,13 @@ def complete(entry: Entry, key: str, on: date, today: date) -> None:
     else:
         entry.due = next_in_rhythm(entry.anchor, n, unit, max(entry.due, on))
     entry.seq += 1
+
+
+def ends(entry: Entry, key: str, today: date) -> bool:
+    """Whether ticking ``key`` would end the entry."""
+    after = replace(entry, open_terms=list(entry.open_terms))
+    complete(after, key, today, today)
+    return after.ended
 
 
 # The reminders: what should be in the tool's list, and the ledger of what was put there.

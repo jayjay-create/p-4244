@@ -51,7 +51,9 @@ def bridge(clock: FixedClock) -> FakeBridge:
 def household(folder: Path, bridge: Bridge, clock: FixedClock) -> Household:
     (folder / "icloud").mkdir(exist_ok=True)
     store = Store(folder / "data" / "data.json")
-    return Household(store, OwnList(bridge), Backup(folder / "icloud"), clock)
+    return Household(
+        store, OwnList(bridge), Backup(folder / "icloud", folder / "data" / "copied.sha256"), clock
+    )
 
 
 @pytest.fixture

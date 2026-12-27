@@ -94,7 +94,7 @@ def main() -> None:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     reminders = OwnList(EventKitBridge(HELPER))
     store = Store(data_folder(Path.home()) / "data.json")
-    backup = Backup(icloud_folder(Path.home()))
+    backup = Backup(icloud_folder(Path.home()), data_folder(Path.home()) / "copied.sha256")
     background = Background(Household(store, reminders, backup, SystemClock()), port)
     background.start()
     background.wait()

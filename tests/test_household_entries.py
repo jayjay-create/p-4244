@@ -9,6 +9,7 @@ from conftest import FixedClock, items, only, ref
 from test_household_cancellations import contract, dues
 from test_household_repeats import filter_job
 
+from haushalt import store
 from haushalt.household import Household
 from haushalt.plan import Draft, Inspection, Invalid, Span
 from haushalt.store import Unreadable
@@ -340,3 +341,83 @@ def test_a_data_file_with_a_value_that_cannot_be_is_unreadable(
 
     assert codes(home) == ["data_unreadable"]
     assert path.read_text() == content
+
+
+def test_a_copy_that_arrives_after_the_first_entry_is_not_replaced(
+    home: Household, tmp_path: Path
+) -> None:
+    home.add(filter_job("2027-03-01"))  # a new Mac, and iCloud shows nothing yet
+    home.run()
+    copy = copy_of(tmp_path)
+    copy.write_bytes(b"from the old Mac")
+
+    home.add(filter_job("2027-04-01"))
+    home.run()
+
+    assert copy.read_bytes() == b"from the old Mac"
+    assert codes(home) == ["copy_foreign"]
+    copy.rename(copy.with_name("data-old.json"))  # what this Mac holds is to count
+    home.run()
+    assert copy.read_bytes() == (tmp_path / "data" / "data.json").read_bytes()
+    assert codes(home) == []
+
+
+def test_a_copy_downloaded_later_is_not_replaced(home: Household, tmp_path: Path) -> None:
+    home.add(filter_job("2027-03-01"))
+    copy = copy_of(tmp_path)
+    placeholder = copy.with_name(".data.json.icloud")
+    placeholder.write_bytes(b"placeholder")
+    home.run()
+
+    placeholder.unlink()
+    copy.write_bytes(b"from the old Mac")
+    home.run()
+
+    assert copy.read_bytes() == b"from the old Mac"
+    assert codes(home) == ["copy_foreign"]
+
+
+def test_the_copy_taken_over_by_hand_is_written_again(home: Household, tmp_path: Path) -> None:
+    home.add(filter_job("2027-03-01"))
+    home.run()
+    data, copy = tmp_path / "data" / "data.json", copy_of(tmp_path)
+    copy.write_bytes(copy.read_bytes().replace(b"Filter wechseln", b"vom alten Mac"))
+    home.run()
+    assert codes(home) == ["copy_foreign"]
+
+    data.write_bytes(copy.read_bytes())  # what the copy holds is to count
+    home.add(filter_job("2027-04-01"))
+    home.run()
+
+    assert codes(home) == []
+    assert copy.read_bytes() == data.read_bytes()
+    assert b"vom alten Mac" in copy.read_bytes()
+
+
+@pytest.mark.parametrize("moment", ["before the copy is written", "after it"])
+def test_a_crash_while_copying_raises_no_false_alarm(
+    home: Household, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    home.add(filter_job("2027-03-01"))
+    home.run()
+    home.add(filter_job("2027-04-01"))
+    copy = copy_of(tmp_path)
+    write = store.write_atomically
+
+    def crashing(path: Path, content: bytes) -> None:
+        if path == copy and moment == "before the copy is written":
+            raise KeyboardInterrupt
+        write(path, content)
+        if path == copy:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(store, "write_atomically", crashing)
+    with pytest.raises(KeyboardInterrupt):
+        home.run()
+    monkeypatch.setattr(store, "write_atomically", write)
+
+    home.add(filter_job("2027-05-01"))
+    home.run()
+
+    assert codes(home) == []
+    assert copy.read_bytes() == (tmp_path / "data" / "data.json").read_bytes()

@@ -273,3 +273,23 @@ def test_no_other_page_may_frame_this_one(client: Client) -> None:
 
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
     assert headers["X-Frame-Options"] == "DENY"
+
+
+@pytest.mark.parametrize(
+    ("change", "due", "ends"),
+    [
+        ({"contract_end": "2028-01-01"}, "2028-10-01", False),
+        ({"renewal": None}, None, True),
+    ],
+)
+def test_the_preview_of_a_change_after_a_tick(
+    client: Client, change: dict[str, Any], due: str | None, ends: bool
+) -> None:
+    _, wall = client.request("POST", "/api/entries", RENEWING)
+    ref = items(wall)[0]["ref"]
+    client.request("POST", "/api/tick", ref)
+
+    body = {**RENEWING, **change, "entry": ref["entry"], "was": RENEWING}
+    status, preview = client.request("POST", "/api/preview", body)
+
+    assert (status, preview.get("due"), preview.get("ends")) == (200, due, ends)

@@ -237,17 +237,31 @@ function close() {
   if (mayDiscard()) hide();
 }
 
-async function act(method, path, body) {
+// `allowed` may still ask before the write goes out.
+async function act(method, path, body, allowed = () => true) {
   if (sending) return; // the second click of a double click
   sending = true;
-  const { ok, answer } = await send(method, path, body);
-  sending = false;
-  if (!ok) {
-    byId("message").textContent = answer.message;
-    return;
+  if (await allowed()) {
+    const { ok, answer } = await send(method, path, body);
+    if (ok) {
+      hide();
+      render(answer);
+    } else {
+      byId("message").textContent = answer.message;
+    }
   }
-  hide();
-  render(answer);
+  sending = false;
+}
+
+// Saving a change can end a contract: the server says so, and then the page asks first.
+function save(entry) {
+  const body = { ...draft(), was: loaded };
+  act("PUT", `/api/entries/${entry}`, body, async () => {
+    const { ok, answer } = await send("POST", "/api/preview", { ...body, entry });
+    // What cannot be previewed, the save itself refuses and says why.
+    if (!ok || !answer.ends) return true;
+    return window.confirm(`${answer.text} Trotzdem speichern? Das lässt sich nicht zurücknehmen.`);
+  });
 }
 
 for (let day = 1; day <= 31; day += 1) byId("days").append(element("span", "", String(day)));
@@ -265,7 +279,8 @@ byId("first").addEventListener("click", openNew);
 byId("add").addEventListener("click", openNew);
 byId("close").addEventListener("click", close);
 byId("tick").addEventListener("click", () => {
-  if (mayDiscard()) act("POST", "/api/tick", opened.ref);
+  const question = `„${opened.title}“ abhaken? Der Vertrag verlängert sich nicht: Der Eintrag ist damit erledigt und verschwindet. Das lässt sich nicht zurücknehmen.`;
+  if (opened.ends ? confirmed(question) : mayDiscard()) act("POST", "/api/tick", opened.ref);
 });
 byId("cancel").addEventListener("click", () => {
   const question = `„${opened.title}“ als gekündigt markieren? Das lässt sich nicht zurücknehmen.`;
@@ -277,7 +292,7 @@ byId("delete").addEventListener("click", () => {
 });
 panel.addEventListener("submit", (event) => {
   event.preventDefault();
-  if (opened) act("PUT", `/api/entries/${opened.ref.entry}`, { ...draft(), was: loaded });
+  if (opened) save(opened.ref.entry);
   else act("POST", "/api/entries", draft());
 });
 panel.addEventListener("input", () => {

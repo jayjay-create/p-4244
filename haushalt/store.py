@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -30,10 +31,20 @@ class Unreadable(Exception):
     pass
 
 
-class Backup:
-    """The copy in iCloud Drive. ``root`` is the drive's folder, which is never created."""
+class Foreign(Exception):
+    """There is a copy that was not written from here."""
 
-    def __init__(self, root: Path) -> None:
+
+def _digest(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+class Backup:
+    """The copy in iCloud Drive. ``root`` is the drive's folder, which is never created.
+    ``record`` keeps the digest of what was last written there: nothing else is overwritten."""
+
+    def __init__(self, root: Path, record: Path) -> None:
+        self.record = record
         self.root = root
         self.path = root / "haushalt" / "data.json"
         # What stands in for a file that iCloud has not downloaded.
@@ -66,7 +77,30 @@ class Backup:
         except FileNotFoundError:
             old = None
         if old != content:
+            if old is not None and _digest(old) != self._written():
+                raise Foreign
             write_atomically(self.path, content)
+        self._note(content)
+
+    def recognise(self, data: Path) -> None:
+        """A copy equal to the data file is this data: the user took it over, or a crash came
+        between writing it and noting it."""
+        try:
+            content = self.path.read_bytes()
+            if content == data.read_bytes():
+                self._note(content)
+        except OSError:
+            pass  # no copy, or none to be read: the next write finds out
+
+    def _written(self) -> str | None:
+        try:
+            return self.record.read_text()
+        except FileNotFoundError:
+            return None
+
+    def _note(self, content: bytes) -> None:
+        if _digest(content) != self._written():
+            write_atomically(self.record, _digest(content).encode())
 
 
 @dataclass

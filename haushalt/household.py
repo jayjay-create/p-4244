@@ -12,7 +12,7 @@ from haushalt import plan
 from haushalt.dates import shift
 from haushalt.ownlist import OwnList, RemindersError
 from haushalt.plan import Cancellation, Draft, Entry
-from haushalt.store import Backup, Data, Store, Unreadable
+from haushalt.store import Backup, Data, Foreign, Store, Unreadable
 
 Wall = dict[str, Any]
 Ref = tuple[str, str]
@@ -36,6 +36,11 @@ PROBLEMS = {
     "data_unreadable": "Die Datendatei kann nicht gelesen werden. Es wird nichts überschrieben. "
     "Eine Kopie liegt in iCloud Drive im Ordner „haushalt“.",
     "copy_failed": "Die Kopie nach iCloud Drive ist fehlgeschlagen. Sie wird wiederholt.",
+    "copy_foreign": "In iCloud Drive liegt im Ordner „haushalt“ eine Datei data.json, die nicht "
+    "von hier stammt. Sie wird nicht überschrieben, deine Daten werden so lange nicht kopiert. "
+    "Sollen ihre Einträge gelten: das Werkzeug beenden, die Datei in den Datenordner kopieren "
+    "und neu starten. Sollen die Einträge von diesem Mac gelten: die Datei in iCloud Drive "
+    "umbenennen. Die Schritte stehen in der README unter „Using it“.",
     "run_failed": "Der letzte Lauf im Hintergrund ist fehlgeschlagen. Er wird wiederholt.",
     "reminders_denied": "Kein Zugriff auf Erinnerungen. Bitte in den Systemeinstellungen unter "
     "„Datenschutz & Sicherheit“ → „Erinnerungen“ erlauben.",
@@ -91,6 +96,8 @@ class Household:
         # Mac whose copy arrived late. Going on would overwrite the copy.
         if not data.used and self.backup.exists():
             raise Unreadable("nothing was entered here and a copy exists")
+        if data.used:
+            self.backup.recognise(self.store.path)
         for entry in data.entries.values():
             plan.roll(entry, self._today())
         return data
@@ -134,10 +141,13 @@ class Household:
                 self._problems.add(trouble)
             if any(found.duplicate for found in seen.values()):
                 self._problems.add("duplicate_marker")
+            self._problems -= {"copy_failed", "copy_foreign"}
             try:
                 content = self.store.path.read_bytes()
                 self.backup.copy(content if self.store.load().used else None)
-                self._problems.discard("copy_failed")
+            except Foreign:
+                log.warning("the copy was not written from here and is left as it is")
+                self._problems.add("copy_foreign")
             except OSError:
                 log.exception("copy failed")
                 self._problems.add("copy_failed")
@@ -200,6 +210,9 @@ class Household:
         else:
             with self._lock:
                 entry = self._edited(_find(self._load(), entry_id), draft, was)
+        if entry.ended:
+            text = "Mit dieser Änderung ist der Vertrag erledigt: Er verschwindet von der Seite."
+            return {"due": None, "text": text, "ends": True}
         today = self._today()
         found = plan.occurrences(entry)
         # A missed deadline stays on the wall; the form tells the one that can still be met.
@@ -209,7 +222,7 @@ class Household:
             text = f"Kündigen bis {_text(first.due)} (Vertragsende {_text(end)})"
         else:
             text = f"Nächster Termin: {_text(first.due)}"
-        return {"due": first.due.isoformat(), "text": text}
+        return {"due": first.due.isoformat(), "text": text, "ends": False}
 
     def add(self, draft: Draft) -> Wall:
         with self._lock:
@@ -291,5 +304,6 @@ def _item(entry: Entry, entry_id: str, key: str, due: date, today: date) -> dict
         "countdown": _countdown(due, today),
         "tone": _tone(due, today),
         "label": "Frist verpasst" if cancellation and due < today else None,
+        "ends": plan.ends(entry, key, today),
         "can": ["tick", "change", *(["cancel"] if cancellation else []), "delete"],
     }

@@ -434,3 +434,51 @@ def test_long_words_do_not_widen_the_page(wall: Page) -> None:
     wall.locator("#tiles button").click()
     expect(wall.locator("#panel")).to_be_visible()
     assert wall.locator("#panel").evaluate(wider) <= 0
+
+
+def test_saving_that_ends_a_contract_asks_first(wall: Page) -> None:
+    add_contract(wall)
+    button(wall, "Speichern").click()
+    entry(wall, "Strom").click()
+    button(wall, "Abhaken").click()
+    wall.locator("#later .entry").click()
+    wall.get_by_label("Name").fill("Gas")
+    wall.get_by_label("Verlängert sich um").fill("0")
+    asked: list[str] = []
+
+    def no(dialog: Dialog) -> None:
+        asked.append(dialog.message)
+        dialog.dismiss()
+
+    wall.once("dialog", no)
+    button(wall, "Speichern").click()
+    wall.wait_for_timeout(300)
+
+    assert len(asked) == 1 and "verschwindet" in asked[0]
+    expect(wall.locator("#later .entry")).to_contain_text("Strom")
+    expect(wall.get_by_label("Name")).to_have_value("Gas")
+    wall.once("dialog", lambda dialog: dialog.accept())
+    button(wall, "Speichern").click()
+    expect(wall.locator(".entry")).to_have_count(0)
+
+
+def test_a_tick_that_ends_a_contract_asks_first(wall: Page) -> None:
+    add_contract(wall)
+    wall.get_by_label("Verlängert sich um").fill("0")
+    button(wall, "Speichern").click()
+    entry(wall, "Strom").click()
+    asked: list[str] = []
+
+    def no(dialog: Dialog) -> None:
+        asked.append(dialog.message)
+        dialog.dismiss()
+
+    wall.once("dialog", no)
+    button(wall, "Abhaken").click()
+    wall.wait_for_timeout(300)
+
+    assert len(asked) == 1 and "verschwindet" in asked[0]
+    expect(wall.locator(".entry")).to_have_count(1)
+    wall.once("dialog", lambda dialog: dialog.accept())
+    button(wall, "Abhaken").click()
+    expect(wall.locator(".entry")).to_have_count(0)
