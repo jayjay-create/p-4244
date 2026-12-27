@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Iterator
 from http.client import HTTPConnection
 from pathlib import Path
@@ -160,6 +161,11 @@ def test_a_write_wakes_the_background_run(client: Client) -> None:
 
     client.request("POST", "/api/entries", MAINTENANCE)
 
+    # The server wakes after it has answered, so this waits for it.
+    for _ in range(500):
+        if client.woken_calls:  # type: ignore[attr-defined]
+            break
+        time.sleep(0.01)
     assert len(client.woken_calls) == 1  # type: ignore[attr-defined]
 
 

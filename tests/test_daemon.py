@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,13 +16,23 @@ from haushalt.bridge import FakeBridge, Request
 from haushalt.daemon import Background
 
 
+class Watched(FixedClock):
+    reads = 0
+
+    def now(self) -> datetime:
+        self.reads += 1
+        return super().now()
+
+
 class Recording(FakeBridge):
-    def __init__(self, clock: FixedClock) -> None:
-        super().__init__(lambda: clock.now().date())
+    def __init__(self, clock: Watched) -> None:
+        super().__init__(lambda: clock.current.date())
+        self.clock = clock
         self.asked: list[str] = []
 
     def call(self, request: Request) -> dict[str, Any]:
         self.asked.append(request["op"])
+        self.clock.reads = 0
         return super().call(request)
 
 
@@ -33,13 +44,23 @@ def until(true: Callable[[], object]) -> None:
     raise AssertionError("it did not happen")
 
 
+def asleep(phone: Recording) -> None:
+    """Wait until the loop only watches the clock: reads that no call to Reminders interrupts."""
+    until(lambda: phone.clock.reads > 10)
+
+
 @pytest.fixture
-def phone(clock: FixedClock) -> Recording:
+def clock() -> Watched:
+    return Watched()
+
+
+@pytest.fixture
+def phone(clock: Watched) -> Recording:
     return Recording(clock)
 
 
 @pytest.fixture
-def background(clock: FixedClock, phone: Recording, tmp_path: Path) -> Iterator[Background]:
+def background(clock: Watched, phone: Recording, tmp_path: Path) -> Iterator[Background]:
     home = household(tmp_path, phone, clock)
     result = Background(home, 0, slice_seconds=0.01)
     result.start()
@@ -69,7 +90,7 @@ def test_it_runs_again_after_five_minutes_of_the_clock(
 ) -> None:
     Client(background.port).request("POST", "/api/entries", MAINTENANCE)
     until(lambda: reminders(phone))
-    time.sleep(0.1)
+    asleep(phone)
     phone.delete_by_hand(reminders(phone)[0]["id"])
 
     clock.set("2027-01-05", "08:04")
