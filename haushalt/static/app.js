@@ -11,7 +11,22 @@ const panel = byId("panel");
 const field = (name) => panel.elements.namedItem(name);
 
 let opened = null; // the wall's item shown in the panel; null for a new entry
+let loaded; // what the form of an opened entry held when it was filled in
+let untouched = ""; // the inputs as last filled in, to tell whether anything was typed
 let previewed = 0;
+let sending = false;
+
+const LOSES = "Nicht gespeicherte Eingaben gehen verloren.";
+const inputs = () =>
+  JSON.stringify(
+    [...panel.querySelectorAll("input, select, textarea")].map((input) => [
+      input.value,
+      input.validity.badInput,
+    ]),
+  );
+const typed = () => !panel.hidden && inputs() !== untouched;
+const mayDiscard = () => !typed() || window.confirm(`${LOSES} Trotzdem fortfahren?`);
+const confirmed = (question) => window.confirm(typed() ? `${question} ${LOSES}` : question);
 
 function element(tag, className, text) {
   const made = document.createElement(tag);
@@ -45,16 +60,26 @@ function entryButton(item, mark) {
   return button;
 }
 
+// An older date stands in the first row under no day of its own; its mark is wider.
+function place(button, day) {
+  if (day === null) {
+    button.classList.add("older");
+    button.style.gridColumn = `1 / span ${NAME_COLUMNS + 1}`;
+    return;
+  }
+  // Near the month's end the name stands left of the day.
+  const before = day + NAME_COLUMNS - 1 > 31;
+  button.classList.toggle("before", before);
+  const start = before ? day - NAME_COLUMNS + 1 : day;
+  button.style.gridColumn = `${start} / span ${NAME_COLUMNS}`;
+}
+
 function monthRow(month, today) {
   const row = element("div", "row month");
   const days = element("div", "days");
   for (const item of month.items) {
-    const button = entryButton(item, String(item.day));
-    // Near the month's end the name stands left of the day.
-    const before = item.day + NAME_COLUMNS - 1 > 31;
-    button.classList.toggle("before", before);
-    const start = before ? item.day - NAME_COLUMNS + 1 : item.day;
-    button.style.gridColumn = `${start} / span ${NAME_COLUMNS}`;
+    const button = entryButton(item, item.mark);
+    place(button, item.day);
     days.append(button);
   }
   if (today) {
@@ -126,8 +151,10 @@ function show(item) {
 }
 
 function openNew() {
+  if (!mayDiscard()) return;
   show(null);
   showFields();
+  untouched = inputs();
   field("title").focus();
 }
 
@@ -137,6 +164,8 @@ async function openEntry(item) {
     await load();
     return;
   }
+  // Asked only now: something may have been typed while the answer was on its way.
+  if (!mayDiscard()) return;
   show(item);
   for (const name of ["kind", "title", "note", "lead_days"]) field(name).value = answer[name];
   if (answer.kind === "cancellation") {
@@ -149,6 +178,8 @@ async function openEntry(item) {
     field("mode").value = answer.mode;
   }
   showFields();
+  loaded = draft();
+  untouched = inputs();
   preview();
 }
 
@@ -157,7 +188,11 @@ function fillSpan(name, span) {
   field(`${name}_unit`).value = span.unit;
 }
 
-const number = (name) => (field(name).value === "" ? null : Number(field(name).value));
+// What the browser cannot read is not left out: the server gets it and says that it is no number.
+function number(name) {
+  if (field(name).validity.badInput) return "?";
+  return field(name).value === "" ? null : Number(field(name).value);
+}
 const span = (name) => ({ n: number(`${name}_n`), unit: field(`${name}_unit`).value });
 
 function draft() {
@@ -173,7 +208,8 @@ function draft() {
       ...common,
       contract_end: field("contract_end").value,
       notice: span("notice"),
-      renewal: number("renewal_n") ? span("renewal") : null,
+      // Only 0 means no renewal; an emptied field does not.
+      renewal: number("renewal_n") === 0 ? null : span("renewal"),
     };
   }
   return {
@@ -187,22 +223,30 @@ function draft() {
 async function preview() {
   previewed += 1;
   const asked = previewed;
-  const { ok, answer } = await send("POST", "/api/preview", draft());
+  const body = opened ? { ...draft(), entry: opened.ref.entry, was: loaded } : draft();
+  const { ok, answer } = await send("POST", "/api/preview", body);
   if (asked === previewed) byId("preview").textContent = ok ? answer.text : "";
 }
 
-function close() {
+function hide() {
   panel.hidden = true;
   opened = null;
 }
 
+function close() {
+  if (mayDiscard()) hide();
+}
+
 async function act(method, path, body) {
+  if (sending) return; // the second click of a double click
+  sending = true;
   const { ok, answer } = await send(method, path, body);
+  sending = false;
   if (!ok) {
     byId("message").textContent = answer.message;
     return;
   }
-  close();
+  hide();
   render(answer);
 }
 
@@ -220,14 +264,20 @@ for (const [name, value] of Object.entries(numbers)) field(name).defaultValue = 
 byId("first").addEventListener("click", openNew);
 byId("add").addEventListener("click", openNew);
 byId("close").addEventListener("click", close);
-byId("tick").addEventListener("click", () => act("POST", "/api/tick", opened.ref));
-byId("cancel").addEventListener("click", () =>
-  act("POST", `/api/entries/${opened.ref.entry}/cancel`),
-);
-byId("delete").addEventListener("click", () => act("DELETE", `/api/entries/${opened.ref.entry}`));
+byId("tick").addEventListener("click", () => {
+  if (mayDiscard()) act("POST", "/api/tick", opened.ref);
+});
+byId("cancel").addEventListener("click", () => {
+  const question = `„${opened.title}“ als gekündigt markieren? Das lässt sich nicht zurücknehmen.`;
+  if (confirmed(question)) act("POST", `/api/entries/${opened.ref.entry}/cancel`);
+});
+byId("delete").addEventListener("click", () => {
+  const question = `„${opened.title}“ wirklich löschen? Das lässt sich nicht zurücknehmen.`;
+  if (confirmed(question)) act("DELETE", `/api/entries/${opened.ref.entry}`);
+});
 panel.addEventListener("submit", (event) => {
   event.preventDefault();
-  if (opened) act("PUT", `/api/entries/${opened.ref.entry}`, draft());
+  if (opened) act("PUT", `/api/entries/${opened.ref.entry}`, { ...draft(), was: loaded });
   else act("POST", "/api/entries", draft());
 });
 panel.addEventListener("input", () => {

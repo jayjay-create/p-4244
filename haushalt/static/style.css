@@ -70,16 +70,22 @@ button {
   padding: 8px 12px;
 }
 
+/* A long word breaks instead of widening its box. */
+#tiles,
+#panel {
+  overflow-wrap: anywhere;
+}
+
 #tiles {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 24px;
 }
 
 @media (max-width: 900px) {
   #tiles {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -164,7 +170,11 @@ button {
   pointer-events: none;
 }
 
+/* The button holds the day and the name beside it; only the day is painted. It lies over the
+   line of today, so that the line does not cross the day's number. */
 .entry {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   height: 28px;
@@ -172,8 +182,7 @@ button {
   padding: 0;
   border: 0;
   font-size: 13px;
-  background: var(--entry);
-  box-shadow: inset 0 3px 0 var(--kind);
+  background: transparent;
 }
 
 .entry.before {
@@ -182,9 +191,17 @@ button {
 
 .entry .mark {
   flex: 0 0 calc(100% / 7);
+  align-self: stretch;
+  align-content: center;
   text-align: center;
   font-size: 12px;
   font-weight: bold;
+  background: var(--entry);
+  box-shadow: inset 0 3px 0 var(--kind);
+}
+
+.entry.older .mark {
+  flex-basis: 25%;
 }
 
 .entry .name {
@@ -200,20 +217,6 @@ button {
   text-align: right;
 }
 
-#later-entries {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-#later .entry {
-  width: 260px;
-}
-
-#later .entry .mark {
-  flex-basis: 90px;
-}
-
 .kind-maintenance {
   --kind: var(--maintenance);
 }
@@ -226,18 +229,32 @@ button {
   --kind: var(--cancellation);
 }
 
-.entry.tone-soon,
+.entry.tone-soon .mark,
 .tile.tone-soon,
 .swatch.tone-soon {
   background: #f2b33d;
   color: #1b1405;
 }
 
-.entry.tone-overdue,
+.entry.tone-overdue .mark,
 .tile.tone-overdue,
 .swatch.tone-overdue {
   background: #e5484d;
   color: #fff;
+}
+
+#later-entries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#later .entry {
+  width: 260px;
+}
+
+#later .entry .mark {
+  flex-basis: 90px;
 }
 
 .tile {
@@ -261,6 +278,7 @@ button {
 
 #panel {
   position: fixed;
+  z-index: 2;
   top: 16px;
   right: 16px;
   width: 330px;
