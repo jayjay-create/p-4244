@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, time, timedelta
 from itertools import count
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from haushalt.dates import next_in_rhythm, shift
 
@@ -79,6 +79,7 @@ class Entry:
     seq: int = 0  # repeats: counts the ticks, so that each occurrence has its own key
     open_terms: list[date] = field(default_factory=list)  # cancellations: undecided term ends
     last_term: date | None = None  # cancellations: the last term end generated
+    decided: date | None = None  # cancellations: the latest term end ticked
     ended: bool = False
 
 
@@ -140,6 +141,9 @@ def roll(entry: Entry, today: date) -> None:
     for term in _terms(draft):
         if entry.last_term is not None and term <= entry.last_term:
             continue
+        # Ticked, whatever the schedule says now.
+        if entry.decided is not None and term <= entry.decided:
+            continue
         # Before the first term is generated, a passed deadline is one from before the entry.
         if entry.last_term is None and deadline(draft, term) < today:
             continue
@@ -188,6 +192,19 @@ def revised(entry: Entry, draft: Draft, today: date) -> Entry:
     return result
 
 
+def merged(current: Draft, was: Draft, draft: Draft) -> Draft:
+    """``current`` with the fields that differ between ``was``, the form as it was opened, and
+    ``draft``, the form now. What changed meanwhile and was not typed over stays."""
+    if not type(current) is type(was) is type(draft):
+        return draft
+    changed: dict[str, Any] = {
+        f.name: getattr(draft, f.name)
+        for f in fields(draft)
+        if getattr(draft, f.name) != getattr(was, f.name)
+    }
+    return replace(current, **changed)
+
+
 def as_draft(entry: Entry) -> Draft:
     """The fields to prefill the edit form with: the date is the open one."""
     if isinstance(entry.draft, Cancellation):
@@ -212,7 +229,9 @@ def complete(entry: Entry, key: str, on: date, today: date) -> None:
         return
     draft = entry.draft
     if isinstance(draft, Cancellation):
-        entry.open_terms.remove(date.fromisoformat(key))
+        term = date.fromisoformat(key)
+        entry.open_terms.remove(term)
+        entry.decided = max(term, entry.decided or term)
         roll(entry, today)
         entry.ended = draft.renewal is None and not entry.open_terms
         return

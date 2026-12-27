@@ -241,3 +241,23 @@ def test_without_access_the_page_still_works_and_it_is_delivered_later(
 
     assert home.wall()["problems"] == []
     assert [r["due"] for r in reminders(bridge)] == ["2027-01-13T09:00"]
+
+
+@pytest.mark.parametrize("act", ["tick", "delete"])
+def test_what_was_done_without_access_reaches_reminders_later(
+    home: Household, bridge: FakeBridge, act: str
+) -> None:
+    item = only(home.add(filter_job("2027-01-10")))
+    home.run()
+    assert len(reminders(bridge)) == 1
+    bridge.access = False
+    if act == "tick":
+        home.tick(ref(item))
+    else:
+        home.delete(item["ref"]["entry"])
+    home.run()
+
+    bridge.access = True
+    home.run()
+
+    assert reminders(bridge) == []

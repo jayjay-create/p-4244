@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import items
+from conftest import FixedClock, items
 
+from haushalt.bridge import FakeBridge
 from haushalt.household import Household
 from haushalt.web import make_server
 
@@ -210,3 +211,59 @@ def test_the_page_is_served(client: Client) -> None:
     assert status == 200
     assert "Was ansteht" in page
     assert client.request("GET", "/../household.py")[0] == 404
+
+
+RENEWING = {**CANCELLATION, "renewal": {"n": 12, "unit": "months"}}
+
+
+def test_saving_a_form_from_before_a_phone_tick_keeps_the_new_date(
+    client: Client, home: Household, bridge: FakeBridge
+) -> None:
+    _, wall = client.request("POST", "/api/entries", MAINTENANCE)
+    path = f"/api/entries/{items(wall)[0]['ref']['entry']}"
+    home.run()
+    mine = next(k for k, v in bridge.all_items().items() if v["title"].startswith("Filter"))
+    bridge.tick_by_hand(mine, "2027-01-05")
+    home.run()
+
+    changed = {**MAINTENANCE, "title": "Neu", "was": MAINTENANCE}
+    _, wall = client.request("PUT", path, changed)
+
+    assert [(i["title"], i["due"]) for i in items(wall)] == [("Neu", "2027-07-05")]
+
+
+def test_a_date_changed_in_the_form_wins(client: Client) -> None:
+    _, wall = client.request("POST", "/api/entries", MAINTENANCE)
+    path = f"/api/entries/{items(wall)[0]['ref']['entry']}"
+
+    changed = {**MAINTENANCE, "first_due": "2027-02-01", "was": MAINTENANCE}
+    _, wall = client.request("PUT", path, changed)
+
+    assert items(wall)[0]["due"] == "2027-02-01"
+
+
+@pytest.mark.parametrize("state", ["ticked early", "missed"])
+def test_the_preview_of_an_entry_knows_what_was_ticked_and_missed(
+    client: Client, clock: FixedClock, state: str
+) -> None:
+    _, wall = client.request("POST", "/api/entries", RENEWING)
+    ref = items(wall)[0]["ref"]
+    if state == "ticked early":
+        client.request("POST", "/api/tick", ref)
+    else:
+        clock.set("2027-10-02")
+
+    body = {**RENEWING, "entry": ref["entry"], "was": RENEWING}
+    _, preview = client.request("POST", "/api/preview", body)
+
+    assert preview["due"] == "2028-09-30"
+
+
+def test_no_other_page_may_frame_this_one(client: Client) -> None:
+    connection = HTTPConnection("127.0.0.1", client.port, timeout=5)
+    connection.request("GET", "/")
+    headers = connection.getresponse().headers
+    connection.close()
+
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    assert headers["X-Frame-Options"] == "DENY"

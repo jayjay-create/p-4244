@@ -6,14 +6,13 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 from haushalt.household import Household, NotFound
-from haushalt.plan import Cancellation, Draft, Inspection, Invalid, Maintenance, Span
-from haushalt.store import Unreadable, draft_to_json
+from haushalt.plan import Draft, Invalid
+from haushalt.store import Unreadable, draft_from_json, draft_to_json, text_field
 
 HOST = "127.0.0.1"
 CUSTOM_HEADER = "X-Haushalt"
@@ -30,60 +29,11 @@ CANCEL = re.compile(r"/api/entries/([A-Za-z0-9_]+)/cancel")
 log = logging.getLogger(__name__)
 
 
-def _text(value: dict[str, Any], name: str) -> str:
-    text = value.get(name)
-    if not isinstance(text, str):
-        raise Invalid(name, "Bitte einen Text angeben.")
-    return text
-
-
-def _date(value: dict[str, Any], name: str) -> date:
-    try:
-        return date.fromisoformat(value[name])
-    except KeyError, TypeError, ValueError:
-        raise Invalid(name, "Bitte ein Datum angeben.") from None
-
-
-def _whole(number: Any, name: str) -> int:
-    if type(number) is not int:
-        raise Invalid(name, "Bitte eine ganze Zahl angeben.")
-    return number
-
-
-def _span(value: dict[str, Any], name: str) -> Span:
-    span = value.get(name)
-    if not isinstance(span, dict) or not isinstance(span.get("unit"), str):
-        raise Invalid(name, "Bitte eine Zeitspanne angeben.")
-    return Span(_whole(span.get("n"), name), span["unit"])
-
-
-def draft_from_json(value: Any) -> Draft:
-    if not isinstance(value, dict):
-        raise Invalid("kind", "Bitte die Art des Eintrags wählen.")
-    kind = value.get("kind")
-    lead = value.get("lead_days")
-    extra = {} if lead is None else {"lead_days": _whole(lead, "lead_days")}
-    if kind == "cancellation":
-        renewal = None if value.get("renewal") is None else _span(value, "renewal")
-        return Cancellation(
-            _text(value, "title"),
-            _text(value, "note"),
-            _date(value, "contract_end"),
-            _span(value, "notice"),
-            renewal,
-            **extra,
-        )
-    if kind not in ("maintenance", "inspection"):
-        raise Invalid("kind", "Bitte die Art des Eintrags wählen.")
-    repeat = Maintenance if kind == "maintenance" else Inspection
-    return repeat(
-        _text(value, "title"),
-        _text(value, "note"),
-        _date(value, "first_due"),
-        _span(value, "every"),
-        _text(value, "mode"),
-        **extra,
-    )
+def _edit(value: Any) -> tuple[Draft, Draft | None]:
+    """A draft and, where an entry is edited, the draft its form was opened with."""
+    draft = draft_from_json(value)
+    was = value.get("was")
+    return draft, None if was is None else draft_from_json(was)
 
 
 def make_server(
@@ -128,7 +78,10 @@ def make_server(
             self.send_header("Content-Type", f"{kind}; charset=utf-8")
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Security-Policy", "default-src 'self'")
+            # No other page may lay this one under a click of its own.
+            policy = "default-src 'self'; frame-ancestors 'none'"
+            self.send_header("Content-Security-Policy", policy)
+            self.send_header("X-Frame-Options", "DENY")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(content)
@@ -181,7 +134,7 @@ def make_server(
                 if method == "GET":
                     return draft_to_json(household.entry(match[1]))
                 if method == "PUT":
-                    return household.change(match[1], draft_from_json(self._body()))
+                    return household.change(match[1], *_edit(self._body()))
                 if method == "DELETE":
                     return household.delete(match[1])
             if method != "POST":
@@ -191,12 +144,15 @@ def make_server(
             if path == "/api/entries":
                 return household.add(draft_from_json(self._body()))
             if path == "/api/preview":
-                return household.preview(draft_from_json(self._body()))
+                body = self._body()
+                draft, was = _edit(body)
+                entry = None if body.get("entry") is None else text_field(body, "entry")
+                return household.preview(draft, entry, was)
             if path == "/api/tick":
                 ref = self._body()
                 if not isinstance(ref, dict):
                     raise Invalid("ref", "Die Anfrage ist nicht lesbar.")
-                return household.tick((_text(ref, "entry"), _text(ref, "key")))
+                return household.tick((text_field(ref, "entry"), text_field(ref, "key")))
             return None
 
     server = ThreadingHTTPServer((HOST, port), Handler)

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+import pytest
 from conftest import FixedClock, items, only, ref
 
 from haushalt.household import Household
@@ -83,3 +84,21 @@ def test_a_contract_without_renewal_has_one_term(home: Household, clock: FixedCl
 
 def test_deadlines_passed_before_the_entry_was_added_are_not_missed(home: Household) -> None:
     assert dues(home.add(contract("2024-12-31"))) == [("2027-09-30", None)]
+
+
+@pytest.mark.parametrize(
+    ("changed", "next_deadline"),
+    [
+        (contract("2027-12-31", renewal=6), "2028-03-31"),
+        (contract("2027-11-30"), "2028-08-31"),
+    ],
+)
+def test_a_changed_contract_does_not_reopen_a_ticked_term(
+    home: Household, changed: Cancellation, next_deadline: str
+) -> None:
+    item = only(home.add(contract("2027-12-31")))
+    home.tick(ref(item))
+
+    after = home.change(item["ref"]["entry"], changed)
+
+    assert dues(after) == [(next_deadline, None)]

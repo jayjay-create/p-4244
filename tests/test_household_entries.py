@@ -217,9 +217,11 @@ def test_the_wall_has_twelve_months_and_keeps_later_entries_apart(
 
     assert [month["label"] for month in wall["months"]][:2] == ["Januar 2027", "Februar 2027"]
     assert len(wall["months"]) == 12
-    assert [(item["due"], item["day"]) for item in wall["months"][0]["items"]] == [
-        ("2026-11-03", 1)
-    ]
+    # Older than the first row: it stands there and claims no day of that month.
+    (older,) = wall["months"][0]["items"]
+    assert (older["due"], older["day"], older["mark"]) == ("2026-11-03", None, "03.11.")
+    (inside,) = wall["months"][11]["items"]
+    assert (inside["day"], inside["mark"]) == (31, "31")
     assert [item["due"] for item in wall["months"][11]["items"]] == ["2027-12-31"]
     assert [item["due"] for item in wall["beyond"]] == ["2028-01-01"]
     assert wall["today"] == {"day": 5}
@@ -239,3 +241,102 @@ def test_countdown_in_words(home: Household, due: str, countdown: str) -> None:
     item = only(home.add(filter_job(due)))
 
     assert item["countdown"] == countdown
+
+
+def copy_of(tmp_path: Path) -> Path:
+    path = tmp_path / "icloud" / "haushalt" / "data.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def codes(home: Household) -> list[str]:
+    return [problem["code"] for problem in home.wall()["problems"]]
+
+
+def test_nothing_entered_is_not_copied(home: Household, tmp_path: Path) -> None:
+    home.run()
+    home.run()
+
+    assert not (tmp_path / "icloud" / "haushalt" / "data.json").exists()
+    assert codes(home) == []
+
+
+def test_a_copy_that_appears_after_the_first_run_is_not_replaced(
+    home: Household, tmp_path: Path
+) -> None:
+    home.run()  # a new Mac: iCloud has not delivered the copy yet
+    copy = copy_of(tmp_path)
+    copy.write_bytes(b"from the old Mac")
+
+    home.run()
+
+    assert copy.read_bytes() == b"from the old Mac"
+    assert codes(home) == ["data_unreadable"]
+    with pytest.raises(Unreadable):
+        home.add(filter_job("2027-03-01"))
+
+
+def test_a_copy_that_cannot_be_seen_is_not_taken_as_absent(home: Household, tmp_path: Path) -> None:
+    copy = copy_of(tmp_path)
+    copy.write_bytes(b"kept")
+    copy.parent.chmod(0)
+
+    try:
+        home.run()
+        seen = codes(home)
+    finally:
+        copy.parent.chmod(0o700)
+
+    assert seen == ["data_unreadable"]
+    assert copy.read_bytes() == b"kept"
+    assert not (tmp_path / "data" / "data.json").exists()
+
+
+def test_a_copy_still_in_icloud_is_a_copy(home: Household, tmp_path: Path) -> None:
+    folder = copy_of(tmp_path).parent
+    (folder / ".data.json.icloud").write_bytes(b"placeholder")
+
+    home.run()
+
+    assert codes(home) == ["data_unreadable"]
+    assert not (folder / "data.json").exists()
+
+
+def test_nothing_is_written_beside_a_copy_still_in_icloud(home: Household, tmp_path: Path) -> None:
+    home.add(filter_job("2027-03-01"))
+    folder = copy_of(tmp_path).parent
+    (folder / ".data.json.icloud").write_bytes(b"placeholder")
+
+    home.run()
+
+    assert codes(home) == ["copy_failed"]
+    assert not (folder / "data.json").exists()
+
+
+def test_deleting_the_last_entry_reaches_the_copy(home: Household, tmp_path: Path) -> None:
+    item = only(home.add(filter_job("2027-03-01")))
+    home.run()
+    home.delete(item["ref"]["entry"])
+
+    home.run()
+
+    data = (tmp_path / "data" / "data.json").read_bytes()
+    assert (tmp_path / "icloud" / "haushalt" / "data.json").read_bytes() == data
+
+
+@pytest.mark.parametrize(
+    ("good", "bad"),
+    [('"unit": "months"', '"unit": "fortnights"'), ('"title": "Filter wechseln"', '"title": 7')],
+)
+def test_a_data_file_with_a_value_that_cannot_be_is_unreadable(
+    home: Household, tmp_path: Path, good: str, bad: str
+) -> None:
+    home.add(filter_job("2027-03-01"))
+    path = tmp_path / "data" / "data.json"
+    content = path.read_text().replace(good, bad)
+    path.write_text(content)
+
+    home.run()
+
+    assert codes(home) == ["data_unreadable"]
+    assert path.read_text() == content

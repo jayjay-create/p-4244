@@ -62,7 +62,10 @@ func carries(_ reminder: EKReminder, _ marker: String) -> Bool {
 func requestAccess(_ store: EKEventStore) throws {
     let answered = DispatchSemaphore(value: 0)
     var granted = false
-    store.requestFullAccessToReminders { allowed, _ in
+    store.requestFullAccessToReminders { allowed, error in
+        if let error = error {
+            FileHandle.standardError.write(Data("\(error)\n".utf8))
+        }
         granted = allowed
         answered.signal()
     }

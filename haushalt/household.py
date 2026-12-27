@@ -86,10 +86,11 @@ class Household:
         return self.clock.now().date()
 
     def _load(self) -> Data:
-        # A lost data file beside its copy is not a first start: the copy would be overwritten.
-        if not self.store.path.exists() and self.backup.exists():
-            raise Unreadable("the data file is missing and a copy exists")
         data = self.store.load()
+        # Nothing ever entered here, yet there is a copy: the data file was lost, or this is a new
+        # Mac whose copy arrived late. Going on would overwrite the copy.
+        if not data.used and self.backup.exists():
+            raise Unreadable("nothing was entered here and a copy exists")
         for entry in data.entries.values():
             plan.roll(entry, self._today())
         return data
@@ -116,6 +117,7 @@ class Household:
             self._remember_list(list_id)
             seen = self.reminders.fetch(list_id, set(data.reminders))
         except RemindersError as error:
+            log.warning("Reminders: %s", error.code)
             trouble = "reminders_denied" if error.code == "no_access" else "reminders_failed"
         ops: list[plan.Op] = []
         with self._lock:
@@ -133,7 +135,8 @@ class Household:
             if any(found.duplicate for found in seen.values()):
                 self._problems.add("duplicate_marker")
             try:
-                self.backup.copy(self.store.path.read_bytes())
+                content = self.store.path.read_bytes()
+                self.backup.copy(content if self.store.load().used else None)
                 self._problems.discard("copy_failed")
             except OSError:
                 log.exception("copy failed")
@@ -177,8 +180,10 @@ class Household:
         for due, _, entry_id, key in found:
             index = (due.year - today.year) * 12 + due.month - today.month
             item = _item(data.entries[entry_id], entry_id, key, due, today)
-            # Older overdue dates sit at the start of the first row.
-            item["day"] = 1 if index < 0 else due.day
+            # Older overdue dates sit at the start of the first row, where they claim no day of
+            # that month: their mark is the whole date.
+            item["day"] = None if index < 0 else due.day
+            item["mark"] = f"{due:%d.%m.}" if index < 0 else str(due.day)
             (months[max(0, index)]["items"] if index < 12 else beyond).append(item)
         return {**self._frame(), "empty": not data.entries, "months": months, "beyond": beyond}
 
@@ -186,10 +191,20 @@ class Household:
         with self._lock:
             return plan.as_draft(_find(self._load(), entry_id))
 
-    def preview(self, draft: Draft) -> dict[str, Any]:
-        entry = plan.new_entry(draft, self._today())
-        first = plan.occurrences(entry)[0]
-        if isinstance(draft, Cancellation):
+    def preview(
+        self, draft: Draft, entry_id: str | None = None, was: Draft | None = None
+    ) -> dict[str, Any]:
+        """The dates saving would give: for a new entry, or for the edit of ``entry_id``."""
+        if entry_id is None:
+            entry = plan.new_entry(draft, self._today())
+        else:
+            with self._lock:
+                entry = self._edited(_find(self._load(), entry_id), draft, was)
+        today = self._today()
+        found = plan.occurrences(entry)
+        # A missed deadline stays on the wall; the form tells the one that can still be met.
+        first = next((o for o in found if o.due >= today), found[0])
+        if isinstance(entry.draft, Cancellation):
             end = date.fromisoformat(first.key)
             text = f"Kündigen bis {_text(first.due)} (Vertragsende {_text(end)})"
         else:
@@ -200,13 +215,20 @@ class Household:
         with self._lock:
             data = self._load()
             data.entries[f"e_{secrets.token_hex(6)}"] = plan.new_entry(draft, self._today())
+            data.used = True
             self.store.save(data)
             return self._wall(data)
 
-    def change(self, entry_id: str, draft: Draft) -> Wall:
+    def _edited(self, entry: Entry, draft: Draft, was: Draft | None) -> Entry:
+        """``entry`` after saving a form that was opened showing ``was`` and now shows ``draft``."""
+        if was is not None:
+            draft = plan.merged(plan.as_draft(entry), was, draft)
+        return plan.revised(entry, draft, self._today())
+
+    def change(self, entry_id: str, draft: Draft, was: Draft | None = None) -> Wall:
         with self._lock:
             data = self._load()
-            data.entries[entry_id] = plan.revised(_find(data, entry_id), draft, self._today())
+            data.entries[entry_id] = self._edited(_find(data, entry_id), draft, was)
             self.store.save(data)
             return self._wall(data)
 
