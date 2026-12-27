@@ -198,8 +198,9 @@ def test_the_stand_in_gets_the_reminder(wall: Page, tmp_path: Path) -> None:
 
     # They are written after the page has its answer, so this waits for them.
     titles: list[str] = []
+    path = tmp_path / "reminders.json"
     for _ in range(200):
-        stored = json.loads((tmp_path / "reminders.json").read_bytes())
+        stored = json.loads(path.read_bytes()) if path.exists() else {"lists": {}}
         titles = [i["title"] for found in stored["lists"].values() for i in found["items"].values()]
         if "Heizung – fällig am 12.01.2027" in titles:
             break
