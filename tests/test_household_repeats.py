@@ -38,6 +38,17 @@ def test_fixed_rhythm_does_not_drift_from_a_month_end(home: Household, clock: Fi
     assert seen == ["2027-02-28", "2027-03-31", "2027-04-30"]
 
 
+def test_a_fixed_rhythm_is_counted_from_its_anchor(home: Household) -> None:
+    # February is shorter: counting on from 28.02. would stay at the month's end for good.
+    item = only(home.add(filter_job("2027-01-30", "fixed", 1)))
+    seen = []
+    for _ in range(3):
+        item = only(home.tick(ref(item)))
+        seen.append(item["due"])
+
+    assert seen == ["2027-02-28", "2027-03-30", "2027-04-30"]
+
+
 def test_ticking_the_same_ref_twice_counts_once(home: Household, clock: FixedClock) -> None:
     item = only(home.add(filter_job("2027-01-10")))
     home.tick(ref(item))
