@@ -237,3 +237,25 @@ def test_only_bridge_eventkit_starts_the_helper() -> None:
                 starting.add(path.name)
 
     assert starting == {"bridge_eventkit.py"}
+
+
+class NoFetch:
+    """Creates the list and then fails to read it."""
+
+    def __init__(self, inner: FakeBridge) -> None:
+        self.inner = inner
+
+    def call(self, request: Request) -> dict[str, Any]:
+        if request["op"] == "fetch":
+            return {"ok": False, "error": "failed"}
+        return self.inner.call(request)
+
+
+def test_a_list_that_cannot_be_read_is_not_created_again(clock: FixedClock, tmp_path: Path) -> None:
+    bridge = FakeBridge(today=lambda: clock.now().date())
+    home = household(tmp_path, NoFetch(bridge), clock)
+
+    home.run()
+    home.run()
+
+    assert [found["title"] for found in bridge.lists.values()] == ["Haushalt"]

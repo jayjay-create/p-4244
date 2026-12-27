@@ -113,6 +113,8 @@ class Household:
         list_id, seen, trouble = None, {}, None
         try:
             list_id = self.reminders.ensure(data.list_id)
+            # Saved at once: a list that then cannot be read would else be made again each run.
+            self._remember_list(list_id)
             seen = self.reminders.fetch(list_id, set(data.reminders))
         except RemindersError as error:
             trouble = "reminders_denied" if error.code == "no_access" else "reminders_failed"
@@ -120,7 +122,6 @@ class Household:
         with self._lock:
             data = self._load()
             if trouble is None:
-                data.list_id = list_id
                 ops = plan.reconcile(data.entries, data.reminders, seen, self.clock.now(), _new_rid)
             # The ledger is saved before anything is written to Reminders.
             self.store.save(data)
@@ -139,6 +140,12 @@ class Household:
                 log.exception("copy failed")
                 self._problems.add("copy_failed")
             self._last_run = self.clock.now()
+
+    def _remember_list(self, list_id: str) -> None:
+        with self._lock:
+            data = self._load()
+            data.list_id = list_id
+            self.store.save(data)
 
     def wall(self) -> Wall:
         with self._lock:
