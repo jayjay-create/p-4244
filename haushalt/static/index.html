@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Was ansteht</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js" type="module"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Was ansteht</h1>
+      <button type="button" id="add" hidden>Neuer Eintrag</button>
+    </header>
+    <div id="problems" role="alert"></div>
+    <div id="empty" hidden>
+      <p>Noch ist nichts eingetragen.</p>
+      <button type="button" id="first">Ersten Eintrag anlegen</button>
+    </div>
+    <main id="content" hidden>
+      <div id="tiles"></div>
+      <div id="scroll">
+        <div class="row head" aria-hidden="true">
+          <span></span>
+          <div id="days" class="days"></div>
+          <span></span>
+        </div>
+        <div id="planner"></div>
+      </div>
+      <div id="later" hidden>
+        <h2>Später als in zwölf Monaten</h2>
+        <div id="later-entries"></div>
+      </div>
+      <ul id="legend">
+        <li class="kind-maintenance">Wartung</li>
+        <li class="kind-inspection">Prüfung</li>
+        <li class="kind-cancellation">Kündigung</li>
+        <li class="swatch tone-soon">dringend (14 Tage oder weniger)</li>
+        <li class="swatch tone-overdue">überfällig</li>
+      </ul>
+    </main>
+
+    <form id="panel" hidden novalidate>
+      <h2 id="heading">Neuer Eintrag</h2>
+      <p id="summary"></p>
+
+      <label>Art
+        <select name="kind">
+          <option value="maintenance">Wartung</option>
+          <option value="inspection">Prüfung</option>
+          <option value="cancellation">Kündigung</option>
+        </select>
+      </label>
+      <label>Name <input name="title" autocomplete="off"></label>
+      <label class="repeat">Termin <input name="first_due" type="date"></label>
+      <label class="contract">Vertragsende <input name="contract_end" type="date"></label>
+      <label>Notiz <textarea name="note" rows="3"></textarea></label>
+
+      <div class="span repeat">
+        <label>Alle <input name="every_n" type="number" min="1"></label>
+        <select name="every_unit" class="unit" aria-label="Einheit"></select>
+      </div>
+      <label class="repeat">Zählweise
+        <select name="mode">
+          <option value="after_completion">ab der letzten Erledigung</option>
+          <option value="fixed">fester Rhythmus</option>
+        </select>
+      </label>
+      <div class="span contract">
+        <label>Kündigungsfrist <input name="notice_n" type="number" min="0"></label>
+        <select name="notice_unit" class="unit" aria-label="Einheit der Frist"></select>
+      </div>
+      <div class="span contract">
+        <label>Verlängert sich um <input name="renewal_n" type="number" min="0"></label>
+        <select name="renewal_unit" class="unit" aria-label="Einheit der Verlängerung"></select>
+      </div>
+      <p class="hint contract">0 heißt: keine Verlängerung.</p>
+      <label>Erste Erinnerung, Tage vorher <input name="lead_days" type="number" min="0"></label>
+
+      <p id="preview"></p>
+      <p id="message" role="alert"></p>
+      <div class="buttons">
+        <button type="button" id="tick">Abhaken</button>
+        <button type="submit">Speichern</button>
+        <button type="button" id="cancel">Gekündigt</button>
+        <button type="button" id="delete">Löschen</button>
+        <button type="button" id="close">Schließen</button>
+      </div>
+    </form>
+  </body>
+</html>
