@@ -67,6 +67,8 @@ Your data stays. Reminders already written stay in Apple Reminders. Start it aga
   for this term.
 - **Change or delete:** click the entry, then **Speichern** or **Löschen**.
 - **A contract you have cancelled:** click it, then **Gekündigt**.
+- Deleting and cancelling ask once before they act. So does the page before it drops something you
+  typed and did not save.
 - Once a month a reminder tells you that the tool runs and what is due next. If it stays away,
   start the tool again.
 - A line in a red frame at the top of the page says what does not work, for example that access to
@@ -89,9 +91,10 @@ The copy is made after every change. To see the data folder, choose **Go** in th
 **⌥**, and click **Library**, then **Application Support**, **haushalt**. It also holds `log.txt`,
 where the tool notes what went wrong.
 
-If the data file is lost, the page says it cannot be read and nothing is overwritten. End the
-tool, copy `data.json` from the iCloud Drive folder `haushalt` into the data folder, and start it
-again.
+If the data file is lost, or you set the tool up on a new Mac that has your copy in iCloud Drive,
+the page says the data cannot be read and nothing is overwritten. End the tool, copy `data.json`
+from the iCloud Drive folder `haushalt` into the data folder, and start it again. On a new Mac,
+wait until iCloud Drive shows that folder before you enter anything.
 
 If you move the folder of the program, start it again from the new place.
 
