@@ -81,7 +81,6 @@ class Household:
         self.clock = clock
         self._lock = threading.RLock()
         self._problems: set[str] = set()
-        self._last_run: datetime | None = None
 
     def _today(self) -> date:
         return self.clock.now().date()
@@ -139,7 +138,6 @@ class Household:
             except OSError:
                 log.exception("copy failed")
                 self._problems.add("copy_failed")
-            self._last_run = self.clock.now()
 
     def _remember_list(self, list_id: str) -> None:
         with self._lock:
@@ -158,7 +156,6 @@ class Household:
         return {
             "empty": True,
             "problems": [_problem(code) for code in sorted(self._problems)],
-            "last_run": self._last_run and self._last_run.isoformat(),
             "today": {"day": self._today().day},
             "months": [],
             "beyond": [],
@@ -267,9 +264,7 @@ def _item(entry: Entry, entry_id: str, key: str, due: date, today: date) -> dict
         "kind": kind,
         "kind_label": KIND_LABELS[kind],
         "title": entry.draft.title,
-        "note": entry.draft.note,
         "due": due.isoformat(),
-        "due_text": f"{due:%d.%m.}",
         "date_text": _text(due),
         "countdown": _countdown(due, today),
         "tone": _tone(due, today),

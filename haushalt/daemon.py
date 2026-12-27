@@ -23,11 +23,8 @@ log = logging.getLogger(__name__)
 
 
 class Background:
-    def __init__(
-        self, household: Household, reminders: OwnList, port: int, slice_seconds: float = 1.0
-    ) -> None:
+    def __init__(self, household: Household, port: int, slice_seconds: float = 1.0) -> None:
         self.household = household
-        self.reminders = reminders
         self.slice_seconds = slice_seconds
         self._wake = threading.Event()
         self._stopped = threading.Event()
@@ -56,7 +53,7 @@ class Background:
 
     def _remind(self) -> None:
         try:
-            self.reminders.request_access()
+            self.household.reminders.request_access()
         except RemindersError as error:
             # The run that follows finds the same and tells the page.
             log.warning("no access to Reminders: %s", error.code)
@@ -98,7 +95,7 @@ def main() -> None:
     reminders = OwnList(EventKitBridge(HELPER))
     store = Store(data_folder(Path.home()) / "data.json")
     backup = Backup(icloud_folder(Path.home()))
-    background = Background(Household(store, reminders, backup, SystemClock()), reminders, port)
+    background = Background(Household(store, reminders, backup, SystemClock()), port)
     background.start()
     background.wait()
 

@@ -13,7 +13,6 @@ from test_web import MAINTENANCE, Client
 
 from haushalt.bridge import FakeBridge, Request
 from haushalt.daemon import Background
-from haushalt.ownlist import OwnList
 
 
 class Recording(FakeBridge):
@@ -42,7 +41,7 @@ def phone(clock: FixedClock) -> Recording:
 @pytest.fixture
 def background(clock: FixedClock, phone: Recording, tmp_path: Path) -> Iterator[Background]:
     home = household(tmp_path, phone, clock)
-    result = Background(home, OwnList(phone), 0, slice_seconds=0.01)
+    result = Background(home, 0, slice_seconds=0.01)
     result.start()
     yield result
     result.stop()

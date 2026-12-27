@@ -5,8 +5,6 @@ from __future__ import annotations
 from calendar import monthrange
 from datetime import date, timedelta
 
-UNITS = ("days", "weeks", "months", "years")
-
 
 def is_month_end(day: date) -> bool:
     return day.day == monthrange(day.year, day.month)[1]

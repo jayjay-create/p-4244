@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timedelta
 from itertools import count
 from typing import ClassVar
 
-from haushalt.dates import UNITS, next_in_rhythm, shift
+from haushalt.dates import next_in_rhythm, shift
 
 MODES = ("after_completion", "fixed")
 LIST_TITLE = "Haushalt"
@@ -89,7 +89,7 @@ class Occurrence:
 
 
 def _check_span(name: str, span: Span, least: int) -> None:
-    if span.unit not in UNITS or not least <= span.n <= MOST[span.unit]:
+    if span.unit not in MOST or not least <= span.n <= MOST[span.unit]:
         raise Invalid(name, "Bitte eine sinnvolle Zeitspanne angeben.")
 
 
@@ -370,13 +370,20 @@ def reconcile(
         for entry_id, entry in entries.items()
         for occurrence in occurrences(entry)
     }
+
+    def near(entry: Entry, due: date) -> bool:
+        return today >= due - timedelta(days=entry.draft.lead_days + CREATE_AHEAD_DAYS)
+
+    # The ledger first gets a line for each reminder that is due to exist and has none.
+    listed = {(r.entry, r.key) for r in reminders.values() if r.state == "open"}
+    for (entry_id, key), (entry, due) in wanted.items():
+        if (entry_id, key) not in listed and near(entry, due):
+            reminders[new_id()] = Record(entry_id, key, "open")
+    if not any(r.entry is None and r.key == month for r in reminders.values()):
+        reminders[new_id()] = Record(None, month, "open")
+
     ops: list[Op] = []
     covered: set[tuple[str, str]] = set()
-    month_covered = False
-
-    def content(title: str, note: str, day: date) -> Content:
-        return Content(title, note, alarm(day, now))
-
     for rid, record in list(reminders.items()):
         found = seen.get(rid)
         monthly = record.entry is None and (record.key or "").startswith(MONTHLY)
@@ -396,44 +403,30 @@ def reconcile(
                 record.state = "settled"
             elif not found.duplicate:
                 ops.append(Complete(rid))
+        if record.state != "open":
+            continue
         if monthly:
-            month_covered = month_covered or record.key == month
-            if record.state == "open" and found is None:
-                ops.append(Create(rid, content(_monthly_title(entries), "", today)))
-        elif record.state == "open":
-            occurrence = (record.entry or "", record.key or "")
-            if occurrence not in wanted or occurrence in covered:
-                record.entry, record.key, record.state = None, None, "remove"
-                if found is not None and not found.duplicate:
-                    ops.append(Delete(rid))
-                continue
-            covered.add(occurrence)
-            entry, due = wanted[occurrence]
-            lead = entry.draft.lead_days
-            day = ping_day(due, lead, today)
-            text = content(_title(entry, due, today), entry.draft.note, day)
             if found is None:
-                if today >= due - timedelta(days=lead + CREATE_AHEAD_DAYS):
-                    ops.append(Create(rid, text))
-            elif not found.duplicate and (found.title, found.note, found.day) != (
-                text.title,
-                text.note,
-                text.at.date(),
-            ):
-                ops.append(Update(rid, text))
-
-    for (entry_id, key), (entry, due) in wanted.items():
-        lead = entry.draft.lead_days
-        if (entry_id, key) not in covered and today >= due - timedelta(
-            days=lead + CREATE_AHEAD_DAYS
+                content = Content(_monthly_title(entries), "", alarm(today, now))
+                ops.append(Create(rid, content))
+            continue
+        occurrence = (record.entry or "", record.key or "")
+        if occurrence not in wanted or occurrence in covered:
+            record.entry, record.key, record.state = None, None, "remove"
+            if found is not None and not found.duplicate:
+                ops.append(Delete(rid))
+            continue
+        covered.add(occurrence)
+        entry, due = wanted[occurrence]
+        at = alarm(ping_day(due, entry.draft.lead_days, today), now)
+        content = Content(_title(entry, due, today), entry.draft.note, at)
+        if found is None:
+            if near(entry, due):
+                ops.append(Create(rid, content))
+        elif not found.duplicate and (found.title, found.note, found.day) != (
+            content.title,
+            content.note,
+            content.at.date(),
         ):
-            rid = new_id()
-            reminders[rid] = Record(entry_id, key, "open")
-            day = ping_day(due, lead, today)
-            text = content(_title(entry, due, today), entry.draft.note, day)
-            ops.append(Create(rid, text))
-    if not month_covered:
-        rid = new_id()
-        reminders[rid] = Record(None, month, "open")
-        ops.append(Create(rid, content(_monthly_title(entries), "", today)))
+            ops.append(Update(rid, content))
     return ops
