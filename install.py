@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import plistlib
 import socket
 import subprocess
 import sys
 import time
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from haushalt.bridge_eventkit import EventKitBridge
 from haushalt.daemon import HELPER, PORT, PROJECT, data_folder
@@ -23,16 +26,19 @@ ATTEMPTS = 5
 
 
 def build_helper(out: Path) -> None:
-    """Compile the Swift helper and sign it. macOS shows the text in Info.plist when it asks."""
+    """Compile the Swift helper and sign it. macOS shows the text in Info.plist when it asks.
+    It is built beside ``out`` and then moved there: a failed build leaves the old one."""
     out.parent.mkdir(parents=True, exist_ok=True)
+    new = out.with_name(f"{out.name}.new")
     embed = ["-sectcreate", "__TEXT", "__info_plist", str(SOURCES / "Info.plist")]
     linker = [part for argument in embed for part in ("-Xlinker", argument)]
     source = str(SOURCES / "reminders.swift")
-    subprocess.run(["swiftc", "-O", source, "-o", str(out), *linker], check=True)
+    subprocess.run(["swiftc", "-O", source, "-o", str(new), *linker], check=True)
     identifier = f"{LABEL}.reminders"
     subprocess.run(
-        ["codesign", "--force", "--sign", "-", "--identifier", identifier, str(out)], check=True
+        ["codesign", "--force", "--sign", "-", "--identifier", identifier, str(new)], check=True
     )
+    new.replace(out)
 
 
 def stop_agent() -> None:
@@ -63,9 +69,33 @@ def port_is_free(port: int) -> bool:
     return False
 
 
+def chosen_port(plist: Path, shortcut: Path) -> int | None:
+    """The port of the last install: from the agent, or after a stop from the shortcut."""
+    try:
+        return int(plistlib.loads(plist.read_bytes())["ProgramArguments"][-1])
+    except FileNotFoundError:
+        pass
+    try:
+        address: str = plistlib.loads(shortcut.read_bytes())["URL"]
+    except FileNotFoundError:
+        return None
+    return urlsplit(address).port
+
+
+def answers_as_tool(port: int) -> bool:
+    connection = HTTPConnection(HOST, port, timeout=5)
+    try:
+        connection.request("GET", "/api/wall")
+        return "months" in json.loads(connection.getresponse().read())
+    except OSError, HTTPException, ValueError, TypeError:
+        return False
+    finally:
+        connection.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="install.py", description=__doc__)
-    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--port", type=int)
     parser.add_argument("--stop", action="store_true", help="das Werkzeug beenden")
     arguments = parser.parse_args()
     if sys.platform != "darwin":
@@ -73,17 +103,21 @@ def main() -> None:
 
     home = Path.home()
     plist = home / "Library" / "LaunchAgents" / f"{LABEL}.plist"
-    stop_agent()
     if arguments.stop:
+        stop_agent()
         plist.unlink(missing_ok=True)
-        SHORTCUT.unlink(missing_ok=True)
         print(f"Das Werkzeug ist beendet. Deine Daten bleiben in {data_folder(home)}.")
         return
 
-    if not port_is_free(arguments.port):
-        sys.exit(f"Der Port {arguments.port} ist belegt. Bitte mit --port einen anderen wählen.")
+    previous = chosen_port(plist, SHORTCUT)
+    port = arguments.port or previous or PORT
+    # Everything that can fail comes before the running tool is stopped. The port it holds
+    # itself is not in the way.
+    if not (port == previous and answers_as_tool(port)) and not port_is_free(port):
+        sys.exit(f"Der Port {port} ist belegt. Bitte mit --port einen anderen wählen.")
     print("Das Hilfsprogramm für die Erinnerungen wird gebaut …")
     build_helper(HELPER)
+    stop_agent()
     print("Bitte den Zugriff auf Erinnerungen erlauben, falls der Mac danach fragt.")
     try:
         OwnList(EventKitBridge(HELPER)).request_access()
@@ -102,7 +136,7 @@ def main() -> None:
             "-m",
             "haushalt.daemon",
             "--port",
-            str(arguments.port),
+            str(port),
         ],
         "WorkingDirectory": str(PROJECT),
         "RunAtLoad": True,
@@ -111,7 +145,7 @@ def main() -> None:
     }
     plist.parent.mkdir(parents=True, exist_ok=True)
     plist.write_bytes(plistlib.dumps(agent))
-    address = f"http://{HOST}:{arguments.port}/"
+    address = f"http://{HOST}:{port}/"
     SHORTCUT.write_bytes(plistlib.dumps({"URL": address}))
     start_agent(plist)
     print(f"Das Werkzeug läuft. Zum Öffnen „{SHORTCUT.name}“ doppelklicken ({address}).")
