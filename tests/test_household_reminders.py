@@ -148,6 +148,8 @@ def test_ticking_on_phone_and_page_counts_once(
     bridge.tick_by_hand(reminders(bridge)[0]["id"], "2027-01-05")
 
     home.run()
+    # A day later: a second count would show in the date.
+    clock.set("2027-01-06")
     home.tick(ref(item))
     clock.set("2027-02-01")
     home.run()

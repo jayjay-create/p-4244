@@ -120,12 +120,14 @@ def test_deleting_an_entry_removes_all_of_its_reminders_and_no_other(
     mine = reminders(bridge) + reminders(bridge, done=True)
     assert len([r for r in mine if r["title"].startswith("Filter")]) == 2
     foreign = seed_foreign(bridge, own_list(bridge))
+    (kept,) = [r["id"] for r in reminders(bridge) if r["title"].startswith("bleibt")]
 
     home.delete(doomed["ref"]["entry"])
     home.run()
 
     left = [r for r in reminders(bridge) + reminders(bridge, done=True) if r["id"] not in foreign]
-    assert [r["title"] for r in left] == ["bleibt – fällig am 11.01.2027"]
+    # The very same reminder: one that was removed and made again would have another id.
+    assert [(r["id"], r["title"]) for r in left] == [(kept, "bleibt – fällig am 11.01.2027")]
     unchanged(bridge, foreign)
 
 

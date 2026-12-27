@@ -81,7 +81,10 @@ def test_an_entry_is_added_changed_ticked_and_deleted(wall: Page) -> None:
     expect(button(wall, "Ersten Eintrag anlegen")).to_be_hidden()
     expect(wall.locator("#tiles")).to_contain_text("in 7 Tagen")
 
+    # A fresh page: what the form then holds can only have been filled in from the entry.
+    wall.reload()
     item.click()
+    expect(wall.locator("#panel")).to_be_visible()
     expect(wall.get_by_label("Name")).to_have_value("Filter wechseln")
     expect(wall.get_by_label("Termin")).to_have_value("2027-01-12")
     expect(wall.get_by_label("Notiz")).to_have_value("Typ G4")
@@ -128,7 +131,10 @@ def test_a_contract_shows_its_deadline_before_saving_and_can_be_cancelled(wall: 
         "Kündigen bis 30.09.2027 (Vertragsende 31.12.2027)"
     )
     button(wall, "Speichern").click()
+    expect(entry(wall, "Strom")).to_be_visible()
+    wall.reload()
     entry(wall, "Strom").click()
+    expect(wall.locator("#panel")).to_be_visible()
     expect(wall.get_by_label("Vertragsende")).to_have_value("2027-12-31")
     button(wall, "Gekündigt").click()
 

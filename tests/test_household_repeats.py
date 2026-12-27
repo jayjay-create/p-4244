@@ -41,6 +41,8 @@ def test_fixed_rhythm_does_not_drift_from_a_month_end(home: Household, clock: Fi
 def test_ticking_the_same_ref_twice_counts_once(home: Household, clock: FixedClock) -> None:
     item = only(home.add(filter_job("2027-01-10")))
     home.tick(ref(item))
+    # A day later: a second count would show in the date.
+    clock.set("2027-01-06")
 
     assert only(home.tick(ref(item)))["due"] == "2027-07-05"
 
